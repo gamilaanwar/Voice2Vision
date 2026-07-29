@@ -62,24 +62,39 @@ def call_structured(system_prompt: str, user_prompt: str, schema: Type[T], max_r
         try:
             response = client.chat.completions.create(
                 model=model,
-                max_tokens=8192,
+                max_tokens=16384,
                 response_format={"type": "json_object"},
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": prompt},
                 ],
             )
-            raw_text = response.choices[0].message.content or ""
+            choice = response.choices[0]
+            raw_text = choice.message.content or ""
+            if choice.finish_reason == "length":
+                raise json.JSONDecodeError(
+                    "Response was truncated: it hit the max_tokens limit before finishing", raw_text, len(raw_text)
+                )
             data = _extract_json(raw_text)
             return schema.model_validate(data)
         except json.JSONDecodeError as e:
             last_error = e
+            truncated = getattr(e, "msg", "").startswith("Response was truncated")
             logger.warning("AI output was not valid JSON on attempt %s: %s", attempt + 1, e)
-            prompt = (
-                user_prompt
-                + "\n\nIMPORTANT: Your previous response was not valid JSON. Return ONLY a "
-                "single valid JSON object this time, with no markdown fences and no extra text."
-            )
+            if truncated:
+                prompt = (
+                    user_prompt
+                    + "\n\nIMPORTANT: Your previous response was cut off before finishing — it was too long. "
+                    "This time, be significantly more concise: shorten evidence quotes to a few words each, "
+                    "keep descriptions to one short sentence, and avoid any redundant text, so the FULL JSON "
+                    "object fits and is complete. Return ONLY that JSON object, with no markdown fences."
+                )
+            else:
+                prompt = (
+                    user_prompt
+                    + "\n\nIMPORTANT: Your previous response was not valid JSON. Return ONLY a "
+                    "single valid JSON object this time, with no markdown fences and no extra text."
+                )
             continue
         except ValidationError as e:
             last_error = e
