@@ -62,7 +62,7 @@ def call_structured(system_prompt: str, user_prompt: str, schema: Type[T], max_r
         try:
             response = client.chat.completions.create(
                 model=model,
-                max_tokens=4096,
+                max_tokens=8192,
                 response_format={"type": "json_object"},
                 messages=[
                     {"role": "system", "content": system_prompt},
